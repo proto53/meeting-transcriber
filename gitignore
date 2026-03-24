@@ -1,0 +1,19 @@
+# Virtual environment
+venv/
+
+# Uploaded videos (never commit user files)
+uploads/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Mac system files
+.DS_Store
+
+# VS Code settings
+.vscode/
+
+# Environment variables (if you ever add secrets)
+.env

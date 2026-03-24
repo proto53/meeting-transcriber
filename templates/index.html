@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Meeting Transcriber</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f0f2f5;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      min-height: 100vh;
+      padding: 40px 20px;
+    }
+
+    .card {
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.08);
+      padding: 40px;
+      width: 100%;
+      max-width: 860px;
+    }
+
+    h1 { font-size: 1.8rem; color: #1a1a2e; margin-bottom: 6px; }
+    .subtitle { color: #666; margin-bottom: 32px; font-size: 0.95rem; }
+
+    .drop-zone {
+      border: 2px dashed #c0c8d8;
+      border-radius: 12px;
+      padding: 48px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      background: #fafbff;
+    }
+    .drop-zone:hover, .drop-zone.dragover { border-color: #4f7ef8; background: #f0f4ff; }
+    .drop-zone .icon { font-size: 2.5rem; margin-bottom: 12px; }
+    .drop-zone p { color: #555; font-size: 0.95rem; }
+    .drop-zone span { color: #4f7ef8; font-weight: 600; cursor: pointer; }
+    #fileInput { display: none; }
+    #fileName { margin-top: 10px; font-size: 0.9rem; color: #4f7ef8; font-weight: 500; min-height: 20px; }
+
+    #uploadBtn {
+      margin-top: 24px; width: 100%; padding: 14px;
+      background: #4f7ef8; color: white; border: none;
+      border-radius: 10px; font-size: 1rem; font-weight: 600;
+      cursor: pointer; transition: background 0.2s, transform 0.1s;
+    }
+    #uploadBtn:hover:not(:disabled) { background: #3a66e0; transform: translateY(-1px); }
+    #uploadBtn:disabled { background: #a0b4f0; cursor: not-allowed; }
+
+    #progressSection { display: none; margin-top: 28px; }
+
+    .phase-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    #statusMsg { font-size: 0.9rem; color: #555; }
+    #phaseTag {
+      font-size: 0.75rem; font-weight: 700; padding: 3px 10px;
+      border-radius: 999px; background: #eef2ff; color: #4f7ef8;
+      text-transform: uppercase; letter-spacing: 0.04em;
+    }
+
+    .progress-bar-bg { background: #e8ecf4; border-radius: 999px; height: 18px; overflow: hidden; }
+    .progress-bar-fill { height: 100%; border-radius: 999px; width: 0%; transition: width 0.4s ease; position: relative; }
+    .progress-bar-fill.uploading { background: linear-gradient(90deg, #f8a04f, #f8d04f); }
+    .progress-bar-fill.uploading::after {
+      content: ""; position: absolute; inset: 0;
+      background: repeating-linear-gradient(-45deg, transparent, transparent 8px, rgba(255,255,255,0.15) 8px, rgba(255,255,255,0.15) 16px);
+      animation: stripe-move 0.6s linear infinite;
+    }
+    @keyframes stripe-move { from { background-position: 0 0; } to { background-position: 32px 0; } }
+    .progress-bar-fill.processing { background: linear-gradient(90deg, #4f7ef8, #7c4ff8); }
+
+    #progressPct { text-align: right; font-size: 0.82rem; color: #888; margin-top: 4px; }
+    #uploadSpeed { font-size: 0.82rem; color: #aaa; margin-top: 2px; }
+    #connectionNote { display: none; margin-top: 8px; font-size: 0.82rem; color: #888; font-style: italic; }
+
+    #errorBanner {
+      display: none; margin-top: 16px; padding: 14px 18px;
+      background: #fff0f0; border: 1px solid #f5c6c6;
+      border-radius: 10px; color: #c0392b; font-size: 0.9rem;
+    }
+
+    /* Modal */
+    #modal {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,0.5); z-index: 1000;
+      justify-content: center; align-items: center; padding: 20px;
+    }
+    #modal.show { display: flex; }
+
+    .modal-box {
+      background: white; border-radius: 16px; padding: 36px;
+      max-width: 860px; width: 100%; max-height: 90vh;
+      overflow-y: auto; box-shadow: 0 8px 40px rgba(0,0,0,0.2);
+    }
+
+    .modal-box h2 { font-size: 1.4rem; color: #1a1a2e; margin-bottom: 20px; }
+
+    .tab-buttons { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 8px 16px; border-radius: 8px; border: 2px solid #4f7ef8;
+      background: white; color: #4f7ef8; font-weight: 600;
+      cursor: pointer; font-size: 0.85rem; transition: all 0.15s;
+    }
+    .tab-btn.active { background: #4f7ef8; color: white; }
+
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    .result-text {
+      background: #f7f8fc; border-radius: 10px; padding: 18px;
+      font-size: 0.88rem; line-height: 1.75; color: #333;
+      white-space: pre-wrap; max-height: 400px; overflow-y: auto;
+      border: 1px solid #e4e8f0; font-family: "SF Mono", "Menlo", monospace;
+    }
+
+    /* Timestamped transcript styling */
+    .ts-line { display: flex; gap: 12px; padding: 3px 0; }
+    .ts-time { color: #4f7ef8; font-weight: 600; white-space: nowrap; font-size: 0.82rem; min-width: 80px; }
+    .ts-text { color: #333; font-size: 0.88rem; line-height: 1.6; }
+
+    .minutes-prompt-box {
+      background: #f0f4ff; border: 1px solid #c5d5fb;
+      border-radius: 10px; padding: 16px; font-size: 0.85rem;
+      line-height: 1.6; color: #2a2a4a; white-space: pre-wrap;
+      max-height: 400px; overflow-y: auto;
+    }
+
+    .tip-box {
+      background: #f0fff4; border: 1px solid #b2dfcb;
+      border-radius: 10px; padding: 14px 18px; font-size: 0.85rem;
+      color: #1a5c35; margin-bottom: 14px; line-height: 1.6;
+    }
+
+    .modal-actions { display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap; align-items: center; }
+
+    .btn-action {
+      padding: 10px 18px; border-radius: 8px; border: 2px solid #4f7ef8;
+      background: white; color: #4f7ef8; font-weight: 600;
+      cursor: pointer; font-size: 0.88rem; transition: all 0.15s;
+    }
+    .btn-action:hover { background: #4f7ef8; color: white; }
+
+    .btn-close {
+      padding: 10px 18px; border-radius: 8px; border: none;
+      background: #f0f2f5; color: #555; font-weight: 600;
+      cursor: pointer; font-size: 0.88rem; margin-left: auto;
+    }
+  </style>
+</head>
+<body>
+<div class="card">
+  <h1>🎙️ Meeting Transcriber</h1>
+  <p class="subtitle">Upload an MP4 recording — get a timestamped transcript, SRT file, and an AI-ready meeting minutes prompt. Processed locally using Whisper.</p>
+
+  <div class="drop-zone" id="dropZone">
+    <div class="icon">📁</div>
+    <p>Drag & drop your <strong>.mp4</strong> file here, or <span id="browseLink">browse</span></p>
+    <input type="file" id="fileInput" accept=".mp4" />
+    <div id="fileName"></div>
+  </div>
+
+  <button id="uploadBtn" disabled>Upload & Transcribe</button>
+
+  <div id="progressSection">
+    <div class="phase-label">
+      <span id="statusMsg">Preparing...</span>
+      <span id="phaseTag">Waiting</span>
+    </div>
+    <div class="progress-bar-bg">
+      <div class="progress-bar-fill uploading" id="progressFill"></div>
+    </div>
+    <p id="progressPct">0%</p>
+    <p id="uploadSpeed"></p>
+    <p id="connectionNote">⟳ Switched to polling mode — processing continues normally...</p>
+  </div>
+
+  <div id="errorBanner"></div>
+</div>
+
+<!-- Results Modal -->
+<div id="modal">
+  <div class="modal-box">
+    <h2>✅ Transcription Complete</h2>
+
+    <div class="tab-buttons">
+      <button class="tab-btn active" data-tab="minutes">🗒️ AI Minutes Prompt</button>
+      <button class="tab-btn" data-tab="timestamped">🕐 Timestamped</button>
+      <button class="tab-btn" data-tab="summary">📋 Auto Summary</button>
+      <button class="tab-btn" data-tab="transcript">📄 Full Transcript</button>
+      <button class="tab-btn" data-tab="srt">🎬 SRT</button>
+    </div>
+
+    <!-- AI Minutes Prompt tab -->
+    <div class="tab-content active" id="tab-minutes">
+      <div class="tip-box">
+        💡 <strong>How to use:</strong> Click <em>"Copy"</em> below, then paste directly into ChatGPT, Claude, or Perplexity to instantly generate formatted meeting minutes with decisions and action items.
+      </div>
+      <div class="minutes-prompt-box" id="minutesText"></div>
+    </div>
+
+    <!-- Timestamped transcript tab -->
+    <div class="tab-content" id="tab-timestamped">
+      <div id="timestampedText" style="max-height:400px; overflow-y:auto; background:#f7f8fc; border:1px solid #e4e8f0; border-radius:10px; padding:18px;"></div>
+    </div>
+
+    <!-- Auto summary tab -->
+    <div class="tab-content" id="tab-summary">
+      <div class="result-text" id="summaryText"></div>
+    </div>
+
+    <!-- Full transcript tab -->
+    <div class="tab-content" id="tab-transcript">
+      <div class="result-text" id="transcriptText"></div>
+    </div>
+
+    <!-- SRT tab -->
+    <div class="tab-content" id="tab-srt">
+      <div class="result-text" id="srtText"></div>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn-action" id="copyBtn">📋 Copy Active Tab</button>
+      <button class="btn-action" id="downloadTxtBtn">⬇️ Download .txt</button>
+      <button class="btn-action" id="downloadSrtBtn">⬇️ Download .srt</button>
+      <button class="btn-close" id="closeModal">Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const dropZone       = document.getElementById("dropZone");
+  const fileInput      = document.getElementById("fileInput");
+  const browseLink     = document.getElementById("browseLink");
+  const fileNameEl     = document.getElementById("fileName");
+  const uploadBtn      = document.getElementById("uploadBtn");
+  const progressSec    = document.getElementById("progressSection");
+  const statusMsg      = document.getElementById("statusMsg");
+  const phaseTag       = document.getElementById("phaseTag");
+  const progressFill   = document.getElementById("progressFill");
+  const progressPct    = document.getElementById("progressPct");
+  const uploadSpeed    = document.getElementById("uploadSpeed");
+  const errorBanner    = document.getElementById("errorBanner");
+  const modal          = document.getElementById("modal");
+  const connectionNote = document.getElementById("connectionNote");
+
+  let selectedFile = null;
+  let results = { transcript: "", timestamped: "", srt: "", minutes: "", summary: "" };
+  let pollInterval = null;
+
+  // ── File selection ──────────────────────────────────────────
+  browseLink.addEventListener("click", e => { e.stopPropagation(); fileInput.click(); });
+  dropZone.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => { if (fileInput.files[0]) setFile(fileInput.files[0]); });
+  dropZone.addEventListener("dragover",  e => { e.preventDefault(); dropZone.classList.add("dragover"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+  dropZone.addEventListener("drop", e => {
+    e.preventDefault(); dropZone.classList.remove("dragover");
+    if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+  });
+
+  function setFile(file) {
+    if (!file.name.toLowerCase().endsWith(".mp4")) { showError("Please select a valid .mp4 file."); return; }
+    selectedFile = file;
+    fileNameEl.textContent = `✔ ${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)`;
+    uploadBtn.disabled = false;
+    hideError();
+  }
+
+  // ── Upload ──────────────────────────────────────────────────
+  uploadBtn.addEventListener("click", () => {
+    if (!selectedFile) return;
+    uploadBtn.disabled = true;
+    progressSec.style.display = "block";
+    connectionNote.style.display = "none";
+    hideError();
+    setPhase("upload");
+    setProgress(0, "Starting upload...");
+    uploadSpeed.textContent = "";
+
+    const formData = new FormData();
+    formData.append("video", selectedFile);
+    const xhr = new XMLHttpRequest();
+    const uploadStart = Date.now();
+
+    xhr.upload.addEventListener("progress", e => {
+      if (!e.lengthComputable) return;
+      const pct     = Math.round((e.loaded / e.total) * 100);
+      const elapsed = (Date.now() - uploadStart) / 1000;
+      const mbps    = ((e.loaded / 1024 / 1024) / elapsed).toFixed(1);
+      const remSec  = elapsed > 0
+        ? Math.max(0, Math.round(((e.total - e.loaded) / 1024 / 1024) / (e.loaded / 1024 / 1024 / elapsed)))
+        : 0;
+      setProgress(pct, `Uploading... ${pct}%`);
+      uploadSpeed.textContent = `${mbps} MB/s · ${remSec}s remaining`;
+    });
+
+    xhr.addEventListener("load", () => {
+      uploadSpeed.textContent = "";
+      if (xhr.status !== 200) { showError("Upload failed: server error " + xhr.status); uploadBtn.disabled = false; return; }
+      let resp;
+      try { resp = JSON.parse(xhr.responseText); } catch { showError("Invalid server response."); return; }
+      if (resp.error) { showError("Upload error: " + resp.error); uploadBtn.disabled = false; return; }
+      setPhase("processing");
+      setProgress(5, "File received. Loading Whisper model...");
+      startSSE(resp.job_id);
+    });
+
+    xhr.addEventListener("error", () => { showError("Network error during upload."); uploadBtn.disabled = false; });
+    xhr.open("POST", "/upload");
+    xhr.send(formData);
+  });
+
+  // ── SSE + polling fallback ──────────────────────────────────
+  function startSSE(jobId) {
+    const evtSource = new EventSource(`/stream/${jobId}`);
+    let receivedFirst = false;
+
+    const fallbackTimer = setTimeout(() => {
+      if (!receivedFirst) { evtSource.close(); connectionNote.style.display = "block"; startPolling(jobId); }
+    }, 10000);
+
+    evtSource.onmessage = e => {
+      receivedFirst = true;
+      clearTimeout(fallbackTimer);
+      const payload = JSON.parse(e.data);
+      if (payload.ping) return;
+      if (payload.__done__) { evtSource.close(); return; }
+      handleUpdate(payload);
+    };
+
+    evtSource.onerror = () => {
+      clearTimeout(fallbackTimer);
+      evtSource.close();
+      connectionNote.style.display = "block";
+      startPolling(jobId);
+    };
+  }
+
+  function startPolling(jobId) {
+    if (pollInterval) return;
+    pollInterval = setInterval(async () => {
+      try {
+        const data = await (await fetch(`/status/${jobId}`)).json();
+        if (data.status === "completed") {
+          clearInterval(pollInterval); pollInterval = null;
+          handleUpdate({ status: "completed", progress: 100, message: "Done!",
+            transcript: data.transcript, timestamped_transcript: data.timestamped_transcript,
+            srt: data.srt, minutes_prompt: data.minutes_prompt, summary: data.summary });
+        } else if (data.status === "error") {
+          clearInterval(pollInterval); pollInterval = null;
+          showError("Processing error: " + data.error);
+          uploadBtn.disabled = false; progressSec.style.display = "none";
+        } else {
+          const map = { queued:5, loading_model:12, transcribing:50, building_outputs:82, summarizing:88 };
+          const lbl = { queued:"Queued...", loading_model:"Loading Whisper model...",
+                        transcribing:"Transcribing audio...", building_outputs:"Building outputs...",
+                        summarizing:"Generating summary..." };
+          setProgress(map[data.status] || 20, lbl[data.status] || "Processing...");
+        }
+      } catch (_) {}
+    }, 3000);
+  }
+
+  function handleUpdate(payload) {
+    if (payload.status === "completed") {
+      setProgress(100, "Done!");
+      results.transcript  = payload.transcript            || "";
+      results.timestamped = payload.timestamped_transcript || "";
+      results.srt         = payload.srt                   || "";
+      results.minutes     = payload.minutes_prompt         || "";
+      results.summary     = payload.summary               || "";
+
+      document.getElementById("transcriptText").textContent = results.transcript;
+      document.getElementById("summaryText").textContent    = results.summary;
+      document.getElementById("srtText").textContent        = results.srt;
+      document.getElementById("minutesText").textContent    = results.minutes;
+
+      // Render timestamped as styled lines
+      const container = document.getElementById("timestampedText");
+      container.innerHTML = "";
+      results.timestamped.split("\n").forEach(line => {
+        const match = line.match(/^(\[\d{2}:\d{2}:\d{2}\])\s+(.*)/);
+        if (match) {
+          const div = document.createElement("div");
+          div.className = "ts-line";
+          div.innerHTML = `<span class="ts-time">${match[1]}</span><span class="ts-text">${match[2]}</span>`;
+          container.appendChild(div);
+        }
+      });
+
+      setTimeout(showModal, 400);
+      resetForm();
+    } else if (payload.status === "error") {
+      showError("Processing error: " + payload.message);
+      uploadBtn.disabled = false; progressSec.style.display = "none";
+    } else {
+      setProgress(payload.progress || 0, payload.message || "Processing...");
+    }
+  }
+
+  // ── Helpers ─────────────────────────────────────────────────
+  function setPhase(phase) {
+    if (phase === "upload") {
+      phaseTag.textContent = "Uploading"; phaseTag.style.background = "#fff4e8"; phaseTag.style.color = "#e07a10";
+      progressFill.className = "progress-bar-fill uploading";
+    } else {
+      phaseTag.textContent = "Processing"; phaseTag.style.background = "#eef2ff"; phaseTag.style.color = "#4f7ef8";
+      progressFill.className = "progress-bar-fill processing";
+    }
+  }
+
+  function setProgress(pct, msg) {
+    progressFill.style.width = pct + "%";
+    progressPct.textContent  = pct + "%";
+    statusMsg.textContent    = msg;
+  }
+
+  function resetForm() {
+    selectedFile = null; fileInput.value = ""; fileNameEl.textContent = ""; uploadBtn.disabled = true;
+    setTimeout(() => { progressSec.style.display = "none"; connectionNote.style.display = "none";
+                       uploadSpeed.textContent = ""; setProgress(0, ""); }, 1500);
+  }
+
+  // ── Modal ────────────────────────────────────────────────────
+  function showModal() { modal.classList.add("show"); }
+  document.getElementById("closeModal").addEventListener("click", () => modal.classList.remove("show"));
+  modal.addEventListener("click", e => { if (e.target === modal) modal.classList.remove("show"); });
+
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".tab-content").forEach(t => t.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+    });
+  });
+
+  // Copy active tab
+  document.getElementById("copyBtn").addEventListener("click", () => {
+    const activeTab = document.querySelector(".tab-btn.active").dataset.tab;
+    const textMap = { minutes: results.minutes, timestamped: results.timestamped,
+                      summary: results.summary, transcript: results.transcript, srt: results.srt };
+    navigator.clipboard.writeText(textMap[activeTab] || "").then(() => {
+      document.getElementById("copyBtn").textContent = "✔ Copied!";
+      setTimeout(() => document.getElementById("copyBtn").textContent = "📋 Copy Active Tab", 2000);
+    });
+  });
+
+  // Download full .txt bundle
+  document.getElementById("downloadTxtBtn").addEventListener("click", () => {
+    const content =
+      `=== MEETING TRANSCRIPTION ===\n\n` +
+      `=== AUTO SUMMARY ===\n\n${results.summary}\n\n` +
+      `=== TIMESTAMPED TRANSCRIPT ===\n\n${results.timestamped}\n\n` +
+      `=== FULL TRANSCRIPT ===\n\n${results.transcript}\n\n` +
+      `=== AI MEETING MINUTES PROMPT ===\n\n${results.minutes}`;
+    const a = Object.assign(document.createElement("a"), {
+      href: URL.createObjectURL(new Blob([content], { type: "text/plain" })),
+      download: "meeting-transcription.txt"
+    });
+    a.click();
+  });
+
+  // Download .srt
+  document.getElementById("downloadSrtBtn").addEventListener("click", () => {
+    const a = Object.assign(document.createElement("a"), {
+      href: URL.createObjectURL(new Blob([results.srt], { type: "text/plain" })),
+      download: "meeting-subtitles.srt"
+    });
+    a.click();
+  });
+
+  function showError(msg) { errorBanner.style.display = "block"; errorBanner.textContent = "⚠️ " + msg; }
+  function hideError()    { errorBanner.style.display = "none"; }
+</script>
+</body>
+</html>
